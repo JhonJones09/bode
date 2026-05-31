@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mestre do Açaí - Delivery</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Babel para compilar JSX no Browser -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        /* Estilos base e Scrollbars customizadas */
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #9ca3af; }
+    </style>
+</head>
+<body class="bg-[#fcfcfc] text-gray-900 overflow-x-hidden">
+
+    <!-- Container onde a aplicação React será injetada -->
+    <div id="root"></div>
+
+    <!-- Script Principal (React + ESM via esm.sh) -->
+    <script type="text/babel" data-type="module">
+        import React, { useState, useRef, useEffect } from 'https://esm.sh/react@18.3.1';
+        import { createRoot } from 'https://esm.sh/react-dom@18.3.1/client';
+        import { create } from 'https://esm.sh/zustand@4.4.1?deps=react@18.3.1';
+        import { motion, AnimatePresence, useScroll, useTransform } from 'https://esm.sh/framer-motion@10.16.4?deps=react@18.3.1,react-dom@18.3.1';
+        import { ShoppingBag, Leaf, Star, X, Plus, Minus, ArrowRight, Droplets, Sparkles, Wheat, Heart, Clock, Ticket, CheckCircle2, QrCode, Copy, Check, MapPin, Instagram, MessageSquare, Bike, Store, Trash2 } from 'https://esm.sh/lucide-react@0.292.0?deps=react@18.3.1';
+
+        // --- 1. STATE MANAGEMENT (ZUSTAND) ---
+        const useCartStore = create((set, get) => ({
+          items: [],
+          isOpen: false,
+          discountCode: '',
+          discountApplied: false,
+          deliveryMethod: 'delivery', 
+          
+          toggleCart: () => set((state) => ({ isOpen: !state.isOpen })),
+          setDeliveryMethod: (method) => set({ deliveryMethod: method }),
+          
+          addItem: (product, addons = [], observation = '', quantity = 1) => {
+            set((state) => {
+              const addonsStr = JSON.stringify(addons.map(a => a.name).sort());
+              const signature = `${product.id}-${addonsStr}-${observation}`;
+              
+              const existing = state.items.find((item) => item.signature === signature);
+              if (existing) {
+                return { 
+                  items: state.items.map(item => 
+                    item.signature === signature 
+                    ? { ...item, quantity: item.quantity + quantity } 
+                    : item
+                  ), 
+                  isOpen: true 
+                };
+              }
+              
+              const addonsTotal = addons.reduce((sum, a) => sum + a.price, 0);
+              return { 
+                items: [...state.items, { 
+                  ...product, 
+                  cartItemId: Math.random().toString(36).substr(2, 9),
+                  signature,
+                  addons, 
+                  addonsTotal,
+                  unitPrice: product.price + addonsTotal,
+                  observation,
+                  quantity 
+                }], 
+                isOpen: true 
+              };
+            });
+          },
+
+          removeItem: (cartItemId) => set((state) => ({ items: state.items.filter(item => item.cartItemId !== cartItemId) })),
+          clearCart: () => set({ items: [], discountApplied: false, discountCode: '' }),
+
+          updateQuantity: (cartItemId, amount) => set((state) => ({
+            items: state.items.map(item => {
+              if (item.cartItemId === cartItemId) {
+                const newQuantity = Math.max(0, item.quantity + amount);
+                return { ...item, quantity: newQuantity };
+              }
+              return item;
+            }).filter(item => item.quantity > 0)
+          })),
+
+          applyCoupon: (code) => {
+            const total = get().subTotal();
+            if (code.toUpperCase() === 'MESTRE10' && total >= 23) {
+              set({ discountCode: 'MESTRE10', discountApplied: true });
+              return true;
+            }
+            set({ discountCode: '', discountApplied: false });
+            return false;
+          },
+
+          subTotal: () => get().items.reduce((acc, item) => acc + (item.unitPrice * item.quantity), 0),
+          
+          cartTotal: () => {
+            const sub = get().subTotal();
+            let total = sub;
+            if (get().discountApplied && sub >= 23) total = sub * 0.9;
+            return total;
+          },
+
+          totalItems: () => get().items.reduce((acc, item) => acc + item.quantity, 0),
+        }));
+
+        // --- 2. DATA (MOCK BASEADO NO CARDÁPIO REAL) ---
+        const categories = ["Destaques", "Promoções (Mix)", "Açaí no Copo", "Creme de Açaí", "Sorvete Gourmet", "Paletas Mexicanas", "Vitaminas", "Bebidas"];
+
+        const availableAddons = [
+          { id: 'a1', name: 'Leite em Pó', price: 2.50 },
+          { id: 'a2', name: 'Leite Condensado', price: 2.50 },
+          { id: 'a3', name: 'Morango Fresco', price: 3.50 },
+          { id: 'a4', name: 'Nutella', price: 5.00 },
+          { id: 'a5', name: 'Granola Artesanal', price: 2.00 },
+          { id: 'a6', name: 'Banana Fatiada', price: 2.00 },
+          { id: 'a7', name: 'Paçoca', price: 1.50 },
+          { id: 'a8', name: 'Mel Orgânico', price: 2.00 },
+        ];
+
+        const products = [
+          { id: 'mix-ninhotella', name: 'Mix Açaí NinhoTella', desc: 'Açaí + Leite em pó + Morango + Nutella + Creme de ninho (Nas bordas e em camadas).', price: 35.00, img: 'https://images.unsplash.com/photo-1590137876181-2a5a7e340308?auto=format&fit=crop&q=80&w=1000', category: 'Promoções (Mix)', featured: true, className: 'md:col-span-2 md:row-span-2', badge: 'Mais Pedido' },
+          { id: 'ninho-trufado-1l', name: 'Açaí Ninho Trufado 1 Litro', desc: 'Cremoso, trufado e irresistível! Perfeito pra dividir. Sucesso de vendas voltou!', price: 47.00, img: 'https://images.unsplash.com/photo-1553530666-ba11a90a210b?auto=format&fit=crop&q=80&w=800', category: 'Creme de Açaí', featured: true, className: 'md:col-span-1 md:row-span-1' },
+          { id: 'creme-zero-1l', name: 'Creme Zero Açúcar 1L', desc: 'Adoçado apenas com Frutas naturais. Zero lactose e Zero glúten. + 3 Complementos.', price: 49.00, img: 'https://images.unsplash.com/photo-1494597564530-871f2b93ac55?auto=format&fit=crop&q=80&w=800', category: 'Creme de Açaí', featured: true, className: 'md:col-span-1 md:row-span-1', badge: 'Zero Açúcar' },
+          { id: 'mix-maracuja-nutella', name: 'Mix Maracujá com Nutella', desc: 'Açaí + Nutella + Creme de Maracujá + Leite em pó + Maracujá. Borda super recheada!', price: 38.00, img: 'https://images.unsplash.com/photo-1626078302061-f4044de88d65?auto=format&fit=crop&q=80&w=1000', category: 'Promoções (Mix)', featured: true, className: 'md:col-span-2 md:row-span-1' },
+          { id: 'copo-300', name: 'Açaí No Copo 300ml', desc: 'Ganha 3 Complementos Comuns e 1 Especial (Enviados juntos ao copo).', price: 25.00, img: 'https://images.unsplash.com/photo-1590137876181-2a5a7e340308?auto=format&fit=crop&w=500&q=60', category: 'Açaí no Copo' },
+          { id: 'copo-500', name: 'Açaí No Copo 500ml', desc: 'Ganha 3 Complementos Comuns e 1 Especial (Enviados juntos ao copo).', price: 30.00, img: 'https://images.unsplash.com/photo-1590137876181-2a5a7e340308?auto=format&fit=crop&w=500&q=60', category: 'Açaí no Copo' },
+          { id: 'agua', name: 'Água 500 Ml', desc: 'Sem gás', price: 3.00, img: 'https://images.unsplash.com/photo-1559839914-11aae62e6426?auto=format&fit=crop&w=500&q=60', category: 'Bebidas' },
+          { id: 'coca', name: 'Coca Cola Lata 350ml', desc: 'Refrigerante gelado.', price: 6.00, img: 'https://images.unsplash.com/photo-1622483767028-3f66f32aef97?auto=format&fit=crop&w=500&q=60', category: 'Bebidas' },
+        ];
+
+        const quickAddCatalog = [
+          { id: 'qa-agua', name: 'Água 500ml', price: 3.00, img: 'https://images.unsplash.com/photo-1559839914-11aae62e6426?auto=format&fit=crop&w=200&q=60' },
+          { id: 'qa-coca', name: 'Coca Cola', price: 6.00, img: 'https://images.unsplash.com/photo-1622483767028-3f66f32aef97?auto=format&fit=crop&w=200&q=60' },
+          { id: 'qa-pacoca', name: 'Paçoquita Extra', price: 1.50, img: 'https://images.unsplash.com/photo-1570197781417-0c7f0b784a9c?auto=format&fit=crop&w=200&q=60' }
+        ];
+
+        // --- 3. COMPONENTS ---
+        const ProductModal = ({ product, onClose }) => {
+          const [selectedAddons, setSelectedAddons] = useState([]);
+          const [observation, setObservation] = useState('');
+          const [quantity, setQuantity] = useState(1);
+          const { addItem } = useCartStore();
+
+          if (!product) return null;
+
+          const handleToggleAddon = (addon) => {
+            if (selectedAddons.find(a => a.id === addon.id)) {
+              setSelectedAddons(selectedAddons.filter(a => a.id !== addon.id));
+            } else {
+              setSelectedAddons([...selectedAddons, addon]);
+            }
+          };
+
+          const currentTotal = (product.price + selectedAddons.reduce((sum, a) => sum + a.price, 0)) * quantity;
+
+          return (
+            <AnimatePresence>
+              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[110] flex items-end md:items-center justify-center p-0 md:p-6">
+                <motion.div initial={{ y: '100%', opacity: 0, scale: 0.95 }} animate={{ y: 0, opacity: 1, scale: 1 }} exit={{ y: '100%', opacity: 0, scale: 0.95 }} transition={{ type: 'spring', damping: 25, stiffness: 300 }} onClick={(e) => e.stopPropagation()} className="bg-white w-full max-w-2xl rounded-t-3xl md:rounded-3xl shadow-2xl flex flex-col max-h-[90vh] md:max-h-[85vh] overflow-hidden relative">
+                  <div className="relative h-48 md:h-64 w-full bg-gray-100 flex-shrink-0">
+                    <img src={product.img} alt={product.name} className="w-full h-full object-cover" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+                    <button onClick={onClose} className="absolute top-4 right-4 bg-white/20 backdrop-blur-md p-2 rounded-full text-white hover:bg-white/40 transition-colors">
+                      <X className="w-5 h-5" />
+                    </button>
+                    <div className="absolute bottom-4 left-6 text-white">
+                      <h2 className="text-2xl font-serif font-black">{product.name}</h2>
+                      <p className="font-bold text-[#4ade80] text-lg">R$ {product.price.toFixed(2).replace('.', ',')}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex-1 overflow-y-auto p-6 md:px-8 custom-scrollbar pb-24">
+                    <p className="text-gray-600 mb-8">{product.desc}</p>
+                    <h3 className="font-bold text-gray-900 mb-4 flex items-center gap-2"><Sparkles className="w-5 h-5 text-[#5b21b6]" /> Adicionais Extras</h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-8">
+                      {availableAddons.map(addon => {
+                        const isSelected = selectedAddons.some(a => a.id === addon.id);
+                        return (
+                          <button key={addon.id} onClick={() => handleToggleAddon(addon)} className={`flex items-center justify-between p-4 rounded-xl border-2 transition-all ${isSelected ? 'border-[#5b21b6] bg-[#5b21b6]/5' : 'border-gray-100 bg-white hover:border-[#5b21b6]/30'}`}>
+                            <span className={`font-semibold text-sm ${isSelected ? 'text-[#5b21b6]' : 'text-gray-700'}`}>{addon.name}</span>
+                            <span className="text-sm font-bold text-[#4ade80]">+R$ {addon.price.toFixed(2).replace('.', ',')}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    <h3 className="font-bold text-gray-900 mb-4 flex items-center gap-2"><MessageSquare className="w-5 h-5 text-[#5b21b6]" /> Observações</h3>
+                    <textarea value={observation} onChange={(e) => setObservation(e.target.value)} placeholder="Ex: Tirar banana, adicionar calda extra..." className="w-full bg-gray-50 border border-gray-200 rounded-xl p-4 focus:outline-none focus:border-[#5b21b6] focus:ring-1 focus:ring-[#5b21b6] transition-all resize-none h-24 mb-2 text-sm" />
+                  </div>
+
+                  <div className="border-t border-gray-100 p-6 bg-white shrink-0 flex flex-col sm:flex-row items-center gap-4 absolute bottom-0 left-0 w-full">
+                    <div className="flex items-center gap-4 bg-gray-100 rounded-full p-2 w-full sm:w-auto justify-between sm:justify-start">
+                      <button onClick={() => setQuantity(Math.max(1, quantity - 1))} className="p-2 text-gray-600 hover:text-[#5b21b6] bg-white rounded-full shadow-sm"><Minus className="w-5 h-5" /></button>
+                      <span className="w-6 text-center font-bold text-gray-900">{quantity}</span>
+                      <button onClick={() => setQuantity(quantity + 1)} className="p-2 text-gray-600 hover:text-[#5b21b6] bg-white rounded-full shadow-sm"><Plus className="w-5 h-5" /></button>
+                    </div>
+                    
+                    <button onClick={() => { addItem(product, selectedAddons, observation, quantity); onClose(); }} className="flex-1 w-full bg-[#5b21b6] text-white py-4 px-6 rounded-full font-bold flex items-center justify-between hover:bg-[#4c1d95] active:scale-[0.98] transition-all shadow-lg shadow-[#5b21b6]/25">
+                      <span>Adicionar ao Pedido</span>
+                      <span>R$ {currentTotal.toFixed(2).replace('.', ',')}</span>
+                    </button>
+                  </div>
+                </motion.div>
+              </motion.div>
+            </AnimatePresence>
+          );
+        };
+
+        const CartDrawer = () => {
+          const { items, isOpen, toggleCart, updateQuantity, removeItem, clearCart, cartTotal, subTotal, applyCoupon, discountApplied, discountCode, deliveryMethod, setDeliveryMethod, addItem } = useCartStore();
+          const [couponInput, setCouponInput] = useState('');
+          const [couponMsg, setCouponMsg] = useState('');
+
+          const getRecommendations = () => {
+            let suggestions = [];
+            const hasAcai = items.some(item => ['Destaques', 'Promoções (Mix)', 'Açaí no Copo', 'Creme de Açaí', 'Sorvete Gourmet'].includes(item.category));
+            const hasBebida = items.some(item => item.category === 'Bebidas' || item.id.includes('qa-agua') || item.id.includes('qa-coca'));
+
+            if (hasAcai) {
+              suggestions.push(quickAddCatalog.find(i => i.id === 'qa-agua'));
+              if (!hasBebida) suggestions.push(quickAddCatalog.find(i => i.id === 'qa-coca'));
+            }
+            if (hasBebida) suggestions.push(quickAddCatalog.find(i => i.id === 'qa-pacoca'));
+            if (suggestions.length === 0) suggestions = quickAddCatalog;
+
+            return [...new Set(suggestions)].filter(Boolean);
+          };
+
+          const suggestedItems = getRecommendations();
+
+          const handleCoupon = () => {
+            const success = applyCoupon(couponInput);
+            if (success) {
+              setCouponMsg('Cupom aplicado! 10% OFF 🎉');
+              setTimeout(() => setCouponMsg(''), 3000);
+            } else {
+              if (subTotal() < 23) setCouponMsg('Pedido mínimo de R$23 para este cupom.');
+              else setCouponMsg('Cupom inválido.');
+              setTimeout(() => setCouponMsg(''), 3000);
+            }
+          };
+
+          const currentSub = subTotal();
+          const meetsMinOrder = currentSub >= 14;
+
+          const checkoutWhatsApp = () => {
+            if (items.length === 0 || !meetsMinOrder) return;
+            
+            const phone = "5531999999999";
+            let text = `*NOVO PEDIDO - MESTRE DO AÇAÍ*%0A%0A`;
+            
+            if (deliveryMethod === 'delivery') text += `📦 *MÉTODO:* 🛵 Entrega (Endereço a combinar)%0A%0A`;
+            else text += `📦 *MÉTODO:* 🏬 RETIRADA na Loja%0A%0A`;
+
+            text += `*ITENS DO PEDIDO:*%0A`;
+            items.forEach((item) => {
+              text += `*${item.quantity}x ${item.name}* - R$ ${(item.unitPrice * item.quantity).toFixed(2).replace('.', ',')}`;
+              if (item.addons && item.addons.length > 0) text += `%0A   _+ Extras:_ ${item.addons.map(a => a.name).join(', ')}`;
+              if (item.observation) text += `%0A   _Obs:_ ${item.observation}`;
+              text += `%0A%0A`;
+            });
+            
+            text += `*RESUMO:*%0A`;
+            text += `Subtotal: R$ ${subTotal().toFixed(2).replace('.', ',')}%0A`;
+            if (discountApplied) text += `Cupom (${discountCode}): -R$ ${(subTotal() * 0.1).toFixed(2).replace('.', ',')}%0A`;
+            text += `*TOTAL A PAGAR:* R$ ${cartTotal().toFixed(2).replace('.', ',')}%0A%0A`;
+            
+            if (deliveryMethod === 'delivery') text += `_Por favor, informe-me a taxa de entrega e as formas de pagamento._`;
+            else text += `_Irei retirar na loja. Como funciona o pagamento?_`;
+            
+            window.open(`https://wa.me/${phone}?text=${text}`, '_blank');
+          };
+
+          return (
+            <AnimatePresence>
+              {isOpen && (
+                <>
+                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={toggleCart} className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[90]" />
+                  
+                  <motion.div initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', damping: 30, stiffness: 250 }} className="fixed top-0 right-0 h-full w-full max-w-md bg-white shadow-2xl z-[100] flex flex-col border-l border-gray-100">
+                    <div className="flex items-center justify-between p-6 border-b border-gray-100 bg-white/80 backdrop-blur-md sticky top-0 z-20 shrink-0">
+                      <h2 className="text-xl font-serif font-black text-[#5b21b6] flex items-center gap-2">
+                        <ShoppingBag className="w-5 h-5" /> O Seu Pedido
+                      </h2>
+                      <div className="flex items-center gap-2">
+                        {items.length > 0 && (
+                          <button onClick={clearCart} className="p-2 px-3 rounded-full hover:bg-red-50 hover:text-red-500 text-gray-400 transition-colors flex items-center gap-1.5 text-xs font-bold" title="Esvaziar Carrinho">
+                            <Trash2 className="w-4 h-4" /> Esvaziar
+                          </button>
+                        )}
+                        <button onClick={toggleCart} className="p-2 rounded-full hover:bg-gray-100 transition-colors text-gray-500">
+                          <X className="w-5 h-5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex-1 overflow-y-auto custom-scrollbar relative">
+                      <div className="p-6 space-y-4">
+                        
+                        {items.length > 0 && (
+                          <div className="flex bg-gray-100 p-1 rounded-xl mb-4">
+                             <button onClick={() => setDeliveryMethod('delivery')} className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg font-bold text-sm transition-all ${deliveryMethod === 'delivery' ? 'bg-white shadow text-[#5b21b6]' : 'text-gray-500 hover:text-gray-700'}`}>
+                               <Bike className="w-4 h-4" /> Entrega
+                             </button>
+                             <button onClick={() => setDeliveryMethod('pickup')} className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg font-bold text-sm transition-all ${deliveryMethod === 'pickup' ? 'bg-white shadow text-[#5b21b6]' : 'text-gray-500 hover:text-gray-700'}`}>
+                               <Store className="w-4 h-4" /> Retirar na Loja
+                             </button>
+                          </div>
+                        )}
+
+                        {items.length === 0 ? (
+                          <div className="flex flex-col items-center justify-center h-64 text-gray-400 space-y-4">
+                            <div className="w-24 h-24 bg-gray-50 rounded-full flex items-center justify-center mb-4">
+                               <ShoppingBag className="w-10 h-10 text-gray-300" />
+                            </div>
+                            <p className="text-lg font-medium text-gray-900">O seu carrinho está vazio.</p>
+                            <button onClick={toggleCart} className="px-6 py-3 bg-gray-100 text-[#5b21b6] font-bold rounded-full hover:bg-gray-200 transition-colors">
+                              Explorar Cardápio
+                            </button>
+                          </div>
+                        ) : (
+                          <AnimatePresence mode="popLayout">
+                            {items.map((item) => (
+                              <motion.div 
+                                layout 
+                                /* ANIMAÇÃO DE ADICIONADO E REMOVIDO */
+                                initial={{ opacity: 0, x: -30, scale: 0.9, backgroundColor: "#dcfce3" }} 
+                                animate={{ opacity: 1, x: 0, scale: 1, backgroundColor: "#ffffff" }}     
+                                exit={{ opacity: 0, x: 80, scale: 0.8, backgroundColor: "#fee2e2" }}     
+                                transition={{ duration: 0.4, type: "spring", bounce: 0.3 }}
+                                key={item.cartItemId} 
+                                className="flex gap-4 group p-4 rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden"
+                              >
+                                <button onClick={() => removeItem(item.cartItemId)} className="absolute top-2 right-2 p-1 text-gray-300 hover:text-red-500 transition-colors"><X className="w-4 h-4" /></button>
+                                <div className="w-20 h-20 rounded-xl overflow-hidden bg-gray-50 flex-shrink-0 mt-1">
+                                  <img src={item.img} alt={item.name} className="w-full h-full object-cover" />
+                                </div>
+                                <div className="flex-1 pr-6 relative z-10">
+                                  <h4 className="font-bold text-gray-900 leading-tight text-sm">{item.name}</h4>
+                                  {item.addons?.length > 0 && <p className="text-[11px] text-gray-500 mt-1 leading-tight"><span className="font-semibold text-gray-700">Extras:</span> {item.addons.map(a => a.name).join(', ')}</p>}
+                                  {item.observation && <p className="text-[11px] text-orange-500 mt-1 italic leading-tight">Obs: {item.observation}</p>}
+                                  <p className="text-[#4ade80] font-black mt-2">R$ {(item.unitPrice * item.quantity).toFixed(2).replace('.', ',')}</p>
+                                  <div className="flex items-center gap-2 mt-3 bg-gray-50 w-fit rounded-full p-1 border border-gray-200">
+                                    <button onClick={() => updateQuantity(item.cartItemId, -1)} className="p-1 text-gray-500 hover:text-[#5b21b6] hover:bg-white rounded-full transition-all shadow-sm"><Minus className="w-3 h-3" /></button>
+                                    <span className="w-6 text-center text-xs font-bold text-gray-700">{item.quantity}</span>
+                                    <button onClick={() => updateQuantity(item.cartItemId, 1)} className="p-1 text-gray-500 hover:text-[#5b21b6] hover:bg-white rounded-full transition-all shadow-sm"><Plus className="w-3 h-3" /></button>
+                                  </div>
+                                </div>
+                              </motion.div>
+                            ))}
+                          </AnimatePresence>
+                        )}
+                        
+                        {items.length > 0 && suggestedItems.length > 0 && (
+                          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mt-8 pt-6 border-t border-gray-100">
+                            <h4 className="font-bold text-gray-900 text-sm mb-4">Combina Perfeitamente. Leve Junto:</h4>
+                            <div className="flex gap-3 overflow-x-auto hide-scrollbar pb-4 snap-x">
+                              {suggestedItems.map(qItem => (
+                                <div key={qItem.id} className="min-w-[130px] snap-start bg-white border border-gray-100 rounded-2xl p-3 flex flex-col gap-2 shadow-sm hover:border-[#5b21b6]/20 transition-colors">
+                                   <div className="w-full h-16 rounded-lg overflow-hidden bg-gray-50">
+                                     <img src={qItem.img} alt={qItem.name} className="w-full h-full object-cover" />
+                                   </div>
+                                   <div>
+                                     <p className="text-xs font-bold text-gray-800 truncate" title={qItem.name}>{qItem.name}</p>
+                                     <p className="text-[#4ade80] font-black text-xs mt-0.5">R$ {qItem.price.toFixed(2).replace('.', ',')}</p>
+                                   </div>
+                                   <button onClick={() => addItem(qItem, [], '', 1)} className="mt-1 bg-[#5b21b6]/10 hover:bg-[#5b21b6] hover:text-white text-[#5b21b6] w-full py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1">
+                                     <Plus className="w-3 h-3"/> Adicionar
+                                   </button>
+                                </div>
+                              ))}
+                            </div>
+                          </motion.div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="p-6 border-t border-gray-100 bg-gray-50 shrink-0 z-20">
+                      {items.length > 0 && (
+                         <div className="mb-6">
+                            <div className="flex gap-2">
+                               <input type="text" value={couponInput} onChange={(e) => setCouponInput(e.target.value)} placeholder="Cupom (ex: MESTRE10)" className="flex-1 bg-white border border-gray-200 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-[#5b21b6] uppercase font-bold text-gray-700 shadow-sm" />
+                               <button onClick={handleCoupon} className="bg-[#064e3b] text-[#4ade80] px-5 py-3 rounded-lg text-sm font-black hover:bg-[#064e3b]/90 transition-colors shadow-sm">
+                                 APLICAR
+                               </button>
+                            </div>
+                            {couponMsg && <p className={`text-xs mt-2 font-medium ${couponMsg.includes('Aplicado') ? 'text-[#4ade80]' : 'text-red-500'}`}>{couponMsg}</p>}
+                         </div>
+                      )}
+
+                      <div className="space-y-3 mb-6">
+                         {discountApplied && (
+                            <div className="flex justify-between items-center text-sm text-gray-500">
+                              <span>Subtotal da Compra</span>
+                              <span>R$ {subTotal().toFixed(2).replace('.', ',')}</span>
+                            </div>
+                         )}
+                         {discountApplied && (
+                            <div className="flex justify-between items-center text-sm text-[#4ade80] font-black bg-[#4ade80]/10 p-2 rounded-lg">
+                              <span>🎉 Cupom ({discountCode})</span>
+                              <span>- R$ {(subTotal() * 0.1).toFixed(2).replace('.', ',')}</span>
+                            </div>
+                         )}
+                        <div className="flex justify-between items-center pt-2">
+                          <span className="text-gray-900 font-black text-xl">TOTAL</span>
+                          <span className="text-3xl font-serif font-black text-[#5b21b6]">
+                            R$ {cartTotal().toFixed(2).replace('.', ',')}
+                          </span>
+                        </div>
+                      </div>
+
+                      {!meetsMinOrder && items.length > 0 && (
+                        <p className="text-xs text-red-500 text-center mb-3 font-medium bg-red-50 p-2 rounded-lg">Falta R$ {(14 - currentSub).toFixed(2).replace('.', ',')} para atingir o pedido mínimo da loja (R$ 14,00).</p>
+                      )}
+
+                      <button disabled={items.length === 0 || !meetsMinOrder} onClick={checkoutWhatsApp} className="w-full py-4 rounded-xl bg-[#5b21b6] text-white font-bold text-lg flex items-center justify-center gap-2 hover:bg-[#4c1d95] transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg shadow-[#5b21b6]/25 active:scale-[0.98] mb-3 relative overflow-hidden group">
+                        <span className="relative z-10 flex items-center gap-2">Enviar Pedido <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" /></span>
+                        <div className="absolute inset-0 bg-white/20 translate-y-full group-hover:translate-y-0 transition-transform duration-300 rounded-xl"></div>
+                      </button>
+                    </div>
+                  </motion.div>
+                </>
+              )}
+            </AnimatePresence>
+          );
+        };
+
+        const CopyableCoupon = () => {
+          const [copied, setCopied] = useState(false);
+          const handleCopy = () => {
+            const textArea = document.createElement("textarea");
+            textArea.value = "MESTRE10";
+            document.body.appendChild(textArea);
+            textArea.select();
+            try {
+              document.execCommand('copy');
+              setCopied(true);
+              setTimeout(() => setCopied(false), 2000);
+            } catch (err) {}
+            document.body.removeChild(textArea);
+          };
+
+          return (
+            <span className="flex items-center gap-1.5 flex-wrap justify-center relative">
+              <Ticket className="w-4 h-4" /> 10% OFF com cupom:
+              <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.9 }} onClick={handleCopy} className="relative flex items-center gap-1.5 bg-[#064e3b] text-[#4ade80] px-3 py-1 rounded-full font-black text-xs md:text-sm shadow-sm hover:shadow-md transition-all overflow-hidden group border border-[#064e3b]/50 z-10">
+                <motion.div animate={{ x: ["-100%", "300%"] }} transition={{ repeat: Infinity, duration: 2.5, ease: "easeInOut", repeatDelay: 1 }} className="absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-white/20 to-transparent skew-x-12 pointer-events-none" />
+                <AnimatePresence mode="wait">
+                  {copied ? <motion.span key="copied" initial={{ opacity: 0, scale: 0.5 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.5 }} className="flex items-center gap-1.5 text-white"><Check className="w-3.5 h-3.5" /> Copiado!</motion.span> : <motion.span key="copy" initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} className="flex items-center gap-1.5">MESTRE10 <Copy className="w-3.5 h-3.5 opacity-70 group-hover:opacity-100 transition-opacity" /></motion.span>}
+                </AnimatePresence>
+              </motion.button>
+              
+              <AnimatePresence>
+                {copied && (
+                  <motion.div initial={{ scale: 1, opacity: 1 }} animate={{ scale: 2.5, opacity: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.4, ease: "easeOut" }} className="absolute bg-[#4ade80]/40 rounded-full w-24 h-8 pointer-events-none z-0" style={{ top: '-10%', left: '50%', x: '-50%' }} />
+                )}
+              </AnimatePresence>
+              
+              (Min. R$23)
+            </span>
+          );
+        };
+
+        const MagneticButton = ({ children, className = '', onClick }) => {
+          const ref = useRef(null);
+          const [position, setPosition] = useState({ x: 0, y: 0 });
+          const handleMouse = (e) => {
+            const { clientX, clientY } = e;
+            const { height, width, left, top } = ref.current.getBoundingClientRect();
+            setPosition({ x: (clientX - (left + width / 2)) * 0.15, y: (clientY - (top + height / 2)) * 0.15 });
+          };
+          return (
+            <motion.button ref={ref} onMouseMove={handleMouse} onMouseLeave={() => setPosition({x:0, y:0})} animate={{ x: position.x, y: position.y }} transition={{ type: "spring", stiffness: 150, damping: 15, mass: 0.1 }} onClick={onClick} className={`relative overflow-hidden rounded-full font-medium transition-all ${className}`}>
+              {children}
+            </motion.button>
+          );
+        };
+
+        // --- 4. MAIN APP COMPONENT ---
+        const App = () => {
+          const { totalItems, toggleCart } = useCartStore();
+          const [selectedProductToCustomize, setSelectedProductToCustomize] = useState(null);
+          
+          /* ANIMAÇÃO NO ÍCONE DO CARRINHO QUANDO ITEM É ADICIONADO */
+          const prevTotal = useRef(totalItems());
+          const [isCartBouncing, setIsCartBouncing] = useState(false);
+          useEffect(() => {
+            if (totalItems() > prevTotal.current) {
+              setIsCartBouncing(true);
+              setTimeout(() => setIsCartBouncing(false), 400);
+            }
+            prevTotal.current = totalItems();
+          }, [totalItems()]);
+
+          const { scrollYProgress } = useScroll();
+          const y = useTransform(scrollYProgress, [0, 1], ['0%', '40%']);
+          const opacity = useTransform(scrollYProgress, [0, 0.5], [1, 0]);
+
+          const featuredProducts = products.filter(p => p.featured);
+          
+          const [activeTab, setActiveTab] = useState("Promoções (Mix)");
+          const [searchTerm, setSearchTerm] = useState("");
+          const filteredProducts = products.filter(p => {
+            const matchesCategory = activeTab === "Todos" ? true : p.category === activeTab;
+            const matchesSearch = p.name.toLowerCase().includes(searchTerm.toLowerCase()) || p.desc.toLowerCase().includes(searchTerm.toLowerCase());
+            return matchesCategory && matchesSearch;
+          });
+
+          return (
+            <div className="min-h-screen bg-[#fcfcfc] text-gray-900 font-sans selection:bg-[#4ade80]/30 selection:text-[#5b21b6] overflow-x-hidden">
+              
+              <CartDrawer />
+              
+              {selectedProductToCustomize && (
+                <ProductModal product={selectedProductToCustomize} onClose={() => setSelectedProductToCustomize(null)} />
+              )}
+
+              {/* Top Banner */}
+              <div className="bg-[#4ade80] text-[#064e3b] px-4 py-3 md:py-2 text-xs md:text-sm font-bold flex flex-col md:flex-row justify-center items-center gap-2 md:gap-8 z-50 relative border-b border-[#064e3b]/10">
+                 <span className="flex items-center gap-1.5"><Clock className="w-4 h-4" /> 14:00 às 22:00 (Dom a Sex)</span>
+                 <span className="hidden md:inline">•</span>
+                 <CopyableCoupon />
+              </div>
+
+              <header className="sticky top-0 w-full z-40 bg-white/80 backdrop-blur-xl border-b border-gray-200/50 supports-[backdrop-filter]:bg-white/40">
+                <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
+                  <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} className="flex items-center gap-1 group cursor-pointer">
+                    <h1 className="text-2xl font-serif font-black tracking-tight text-[#5b21b6]">
+                      Mestre d<span className="relative inline-block">o<Leaf className="w-3 h-3 absolute -top-1 -right-1 text-[#4ade80] transform rotate-12 group-hover:rotate-45 transition-transform duration-300" /></span> Açaí
+                    </h1>
+                  </motion.div>
+
+                  <nav className="hidden md:flex gap-8 text-sm font-semibold text-gray-600">
+                    <a href="#destaques" className="hover:text-[#5b21b6] transition-colors">Destaques</a>
+                    <a href="#full-menu" className="hover:text-[#5b21b6] transition-colors">Cardápio</a>
+                  </nav>
+
+                  {/* Ícone de Carrinho animado em Adições */}
+                  <motion.button 
+                    onClick={toggleCart} 
+                    animate={isCartBouncing ? { scale: [1, 1.3, 0.9, 1.1, 1], rotate: [0, -10, 10, -5, 0] } : { scale: 1, rotate: 0 }}
+                    transition={{ duration: 0.4 }}
+                    className="relative p-3 rounded-full bg-gray-50 hover:bg-[#5b21b6]/10 transition-colors flex items-center justify-center group border border-gray-200 shadow-sm"
+                  >
+                    <ShoppingBag className="w-5 h-5 text-[#5b21b6] group-hover:scale-110 transition-transform" />
+                    <AnimatePresence>
+                      {totalItems() > 0 && (
+                        <motion.span initial={{ scale: 0, rotate: -90 }} animate={{ scale: 1, rotate: 0 }} exit={{ scale: 0, rotate: 90 }} className="absolute -top-1 -right-1 w-5 h-5 bg-[#4ade80] text-white text-[10px] font-black flex items-center justify-center rounded-full border-2 border-white shadow-sm">
+                          {totalItems()}
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                  </motion.button>
+                </div>
+              </header>
+
+              {/* Hero */}
+              <section className="relative min-h-[90svh] flex items-center py-20 overflow-hidden">
+                <div className="absolute inset-0 bg-[#fcfcfc] overflow-hidden pointer-events-none">
+                  <motion.div animate={{ scale: [1, 1.1, 1], opacity: [0.4, 0.6, 0.4], rotate: [0, 45, 0] }} transition={{ duration: 15, repeat: Infinity, ease: "linear" }} className="absolute -top-[10%] -right-[5%] w-[60vw] h-[60vw] rounded-full bg-[radial-gradient(circle,_#e9d5ff_0%,_transparent_70%)] blur-[100px] mix-blend-multiply" />
+                  <motion.div animate={{ scale: [1, 1.2, 1], opacity: [0.3, 0.5, 0.3] }} transition={{ duration: 20, repeat: Infinity, ease: "easeInOut" }} className="absolute top-[30%] -left-[10%] w-[50vw] h-[50vw] rounded-full bg-[radial-gradient(circle,_#bbf7d0_0%,_transparent_70%)] blur-[100px] mix-blend-multiply" />
+                </div>
+
+                <div className="max-w-7xl mx-auto px-6 grid lg:grid-cols-2 gap-12 items-center w-full z-10">
+                  <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease: "easeOut" }}>
+                    <div className="flex flex-wrap items-center gap-3 mb-8">
+                      <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/60 border border-[#5b21b6]/15 backdrop-blur-md shadow-sm">
+                         <Star className="w-4 h-4 text-[#eab308] fill-[#eab308]" />
+                         <span className="text-sm font-bold text-[#5b21b6] tracking-wide">Eleito Super Restaurante</span>
+                      </div>
+                      <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/60 border border-[#5b21b6]/15 backdrop-blur-md shadow-sm">
+                         <span className="text-sm font-bold text-[#5b21b6] tracking-wide">🛵 +100 mil açaís vendidos</span>
+                      </div>
+                    </div>
+                    <h1 className="text-6xl md:text-7xl lg:text-8xl font-serif font-black text-gray-900 leading-[1.05] tracking-tight mb-8">
+                      O Verdadeiro <br />
+                      Mestre do <br />
+                      <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#5b21b6] to-[#4ade80]">Açaí.</span>
+                    </h1>
+                    <p className="text-lg md:text-xl text-gray-600 mb-10 max-w-lg leading-relaxed font-medium">
+                      O autêntico açaí da Amazônia, texturizado para derreter na boca. 
+                      Puro sabor, zero cristais de gelo e ingredientes selecionados.
+                    </p>
+                    
+                    <div className="flex flex-wrap items-center gap-6">
+                      <MagneticButton onClick={() => document.getElementById('full-menu').scrollIntoView({ behavior: 'smooth' })} className="bg-[#5b21b6] text-white px-8 py-4 text-lg hover:bg-[#4c1d95] shadow-xl shadow-[#5b21b6]/30 flex items-center gap-3">
+                        Faça já o seu pedido <ArrowRight className="w-5 h-5" />
+                      </MagneticButton>
+                    </div>
+                  </motion.div>
+
+                  <motion.div style={{ y, opacity }} className="relative h-[400px] lg:h-[600px] hidden md:flex items-center justify-center">
+                    <motion.div animate={{ y: [-20, 20, -20], rotate: [-2, 2, -2] }} transition={{ repeat: Infinity, duration: 6, ease: "easeInOut" }} className="relative z-10">
+                      <div className="absolute inset-0 bg-gradient-to-tr from-[#5b21b6]/20 to-transparent rounded-full blur-3xl transform scale-110" />
+                      <img src="https://images.unsplash.com/photo-1590137876181-2a5a7e340308?auto=format&fit=crop&q=80&w=800" alt="Tigela de Açaí" className="w-full max-w-[450px] h-auto object-cover rounded-full shadow-2xl border-4 border-white" style={{ clipPath: 'circle(48% at 50% 50%)' }} />
+                    </motion.div>
+                  </motion.div>
+                </div>
+              </section>
+
+              {/* Destaques */}
+              <section id="destaques" className="py-24 bg-white relative">
+                <div className="max-w-7xl mx-auto px-6">
+                  <div className="flex flex-col md:flex-row md:items-end justify-between mb-16 gap-6">
+                    <div>
+                      <h2 className="text-4xl md:text-5xl font-serif font-black text-gray-900 mb-4 tracking-tight">Os Mais Pedidos</h2>
+                      <p className="text-xl text-gray-500 font-medium">As criações favoritas dos nossos clientes.</p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 auto-rows-[380px] gap-6">
+                    {featuredProducts.map((product, index) => (
+                      <motion.div
+                        key={product.id} initial={{ opacity: 0, y: 40 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-100px" }} transition={{ duration: 0.7, delay: index * 0.1, ease: "easeOut" }}
+                        className={`group relative rounded-[2rem] overflow-hidden bg-gray-50 border border-gray-100 hover:border-[#5b21b6]/20 hover:shadow-2xl hover:shadow-[#5b21b6]/10 transition-all duration-500 flex flex-col ${product.className}`}
+                      >
+                        <div className="relative h-[55%] overflow-hidden bg-gray-200 w-full cursor-pointer" onClick={() => setSelectedProductToCustomize(product)}>
+                          <motion.img whileHover={{ scale: 1.08 }} transition={{ duration: 0.8, ease: "easeOut" }} src={product.img} alt={product.name} className="w-full h-full object-cover" />
+                          {product.badge && (
+                            <div className="absolute top-5 left-5 z-20 bg-white/95 backdrop-blur-md px-4 py-1.5 rounded-full text-xs font-black text-[#5b21b6] uppercase tracking-wider flex items-center gap-1.5 shadow-sm">
+                               <Heart className="w-3.5 h-3.5 text-[#4ade80] fill-[#4ade80]" /> {product.badge}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex-1 p-8 flex flex-col bg-white relative z-20">
+                          <h3 className="text-2xl font-serif font-bold text-gray-900 mb-3 group-hover:text-[#5b21b6] transition-colors">{product.name}</h3>
+                          <p className="text-sm text-gray-500 flex-1 line-clamp-2 leading-relaxed">{product.desc}</p>
+                          
+                          <div className="flex items-center justify-between mt-6 pt-6 border-t border-gray-100">
+                            <span className="text-2xl font-black text-gray-900">
+                              <span className="text-sm font-semibold text-gray-400 mr-1">R$</span>{product.price.toFixed(2).replace('.', ',')}
+                            </span>
+                            <button onClick={() => setSelectedProductToCustomize(product)} className="bg-gray-100 hover:bg-[#5b21b6] hover:text-white text-gray-900 px-5 py-3 rounded-full transition-all duration-300 font-bold text-sm shadow-sm flex items-center gap-2">
+                              Montar <Plus className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      </motion.div>
+                    ))}
+                  </div>
+                </div>
+              </section>
+
+              {/* Full Menu */}
+              <section id="full-menu" className="py-20 bg-[#fcfcfc] border-t border-gray-100">
+                <div className="max-w-7xl mx-auto px-6">
+                  <div className="text-center mb-8">
+                    <h2 className="text-3xl md:text-5xl font-serif font-black text-gray-900 mb-4 tracking-tight">Cardápio Completo</h2>
+                  </div>
+
+                  <div className="max-w-md mx-auto mb-10 relative">
+                    <input type="text" placeholder="Pesquisar por açaí..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="w-full bg-white border border-gray-200 rounded-full px-6 py-3 pl-12 focus:outline-none focus:border-[#5b21b6] focus:ring-2 focus:ring-[#5b21b6]/20 shadow-sm" />
+                    <svg className="w-5 h-5 text-gray-400 absolute left-4 top-1/2 transform -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                  </div>
+
+                  <div className="flex overflow-x-auto pb-4 mb-10 gap-3 hide-scrollbar w-full justify-start md:flex-wrap md:justify-center">
+                    <button onClick={() => setActiveTab("Todos")} className={`whitespace-nowrap px-6 py-3 rounded-full text-sm font-bold transition-all ${activeTab === "Todos" ? 'bg-[#5b21b6] text-white shadow-md' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'}`}>Todos</button>
+                    {categories.filter(c => c !== "Destaques").map((category) => (
+                      <button key={category} onClick={() => setActiveTab(category)} className={`whitespace-nowrap px-6 py-3 rounded-full text-sm font-bold transition-all ${activeTab === category ? 'bg-[#5b21b6] text-white shadow-md' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'}`}>{category}</button>
+                    ))}
+                  </div>
+
+                  <motion.div layout className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <AnimatePresence mode="popLayout">
+                      {filteredProducts.map((product) => (
+                        <motion.div key={product.id} className="bg-white p-4 rounded-2xl border border-gray-100 flex gap-4 hover:shadow-xl hover:border-[#5b21b6]/20 transition-all group">
+                          <div className="w-28 h-28 rounded-xl overflow-hidden bg-gray-50 flex-shrink-0 cursor-pointer" onClick={() => setSelectedProductToCustomize(product)}>
+                            <img src={product.img} alt={product.name} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
+                          </div>
+                          <div className="flex-1 flex flex-col justify-between py-1">
+                            <div className="cursor-pointer" onClick={() => setSelectedProductToCustomize(product)}>
+                              <h3 className="font-bold text-gray-900 leading-tight group-hover:text-[#5b21b6] transition-colors">{product.name}</h3>
+                              <p className="text-xs text-gray-500 mt-1 line-clamp-2">{product.desc}</p>
+                            </div>
+                            <div className="flex items-center justify-between mt-3">
+                              <span className="font-black text-[#5b21b6] text-lg">R$ {product.price.toFixed(2).replace('.', ',')}</span>
+                              <button onClick={() => setSelectedProductToCustomize(product)} className="bg-gray-100 text-[#5b21b6] hover:bg-[#4ade80] hover:text-white p-2 px-4 rounded-full transition-colors font-bold text-xs flex items-center gap-1">
+                                Montar <Plus className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                        </motion.div>
+                      ))}
+                    </AnimatePresence>
+                  </motion.div>
+                </div>
+              </section>
+
+              {/* Footer */}
+              <footer className="bg-white pt-24 pb-12 border-t border-gray-100">
+                <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 md:grid-cols-12 gap-12 mb-16">
+                  <div className="md:col-span-5">
+                    <h2 className="text-3xl font-serif font-black text-[#5b21b6] mb-4 flex items-center gap-2">
+                       Mestre do Açaí <Leaf className="w-6 h-6 text-[#4ade80]" />
+                    </h2>
+                    <p className="text-gray-500 max-w-sm mb-6 font-medium">Elevando o padrão do açaí com ingredientes puros e uma entrega impecável na sua casa.</p>
+                    <div className="bg-gray-50 p-4 rounded-xl border border-gray-100 max-w-sm">
+                       <p className="text-sm font-bold text-gray-900 mb-2 flex items-center gap-2"><QrCode className="w-4 h-4 text-[#4ade80]"/> Chave PIX Oficial</p>
+                       <p className="text-xs text-gray-600 font-mono bg-white p-2 rounded border border-gray-200">57.988.054/0001-24</p>
+                    </div>
+                  </div>
+                </div>
+                <div className="max-w-7xl mx-auto px-6 border-t border-gray-100 pt-8 flex justify-center">
+                  <p className="text-sm text-gray-400 font-medium">© 2026 Mestre do Açaí Barreiro LTDA. Todos os direitos reservados.</p>
+                </div>
+              </footer>
+            </div>
+          );
+        }
+
+        // Render da Aplicação
+        const root = createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
